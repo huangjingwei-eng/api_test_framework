@@ -1,0 +1,11 @@
+# 登录模块用例
+- name: 登录成功
+  request:
+    method: post
+    url: /login
+    json:
+      email: fulano@qa.com
+      password: "teste"
+  validate:
+    - eq: ["status_code", 200]
+    - contains: ["$.message", "sucesso"]

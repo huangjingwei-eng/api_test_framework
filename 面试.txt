@@ -1,0 +1,218 @@
+一、开场必备：30 秒介绍你的框架
+面试官：介绍一下你搭的自动化框架。
+
+答题骨架（STAR）：
+"我做的是数据驱动的接口自动化框架，技术栈 pytest + requests + allure + YAML。分层上，data/ 存 YAML 用例，common/ 封装请求、变量替换、断言、用例执行器，testcases/ 只负责读数据跑用例，conftest.py 提供 session 级的 HTTP 会话。核心思路是测试代码里不写死任何接口信息，加用例只改 YAML。落地上用 Jenkins Pipeline 跑，Allure 出报告，测试失败也会归档报告。"
+
+加分点：主动说出"数据驱动"和"分层解耦"这两个词，面试官会顺着往下问细节。
+
+二、框架设计类
+Q1：为什么这么分层？各层职责是什么？
+答题骨架：
+
+层	职责	关键点
+data/	用例数据	接口信息、断言、提取规则全在 YAML
+common/	能力封装	请求、变量替换、断言、执行器
+testcases/	编排	只做 load → parametrize → run
+conftest.py	全局 fixture	session 级会话和变量池
+加分点：强调"测试逻辑和测试数据分离"，好处是产品/测试都能改 YAML，不用碰代码；新增模块只加 YAML + 一个十几行的测试文件。
+
+Q2：为什么用 YAML 不用 Excel / CSV / JSON？
+答题骨架：
+
+YAML 支持嵌套结构（headers 里套 dict），Excel 做嵌套很别扭
+
+支持注释，可读性好
+
+和 Python 数据结构（dict/list）天然对应，yaml.safe_load 直接拿
+
+JSON 不支持注释，写用例不友好
+
+加分点：提一句"Excel 适合给非技术人员维护的简单用例，YAML 更适合工程化的框架"。
+
+Q3：为什么用 pytest 不用 unittest？
+答题骨架：
+
+parametrize 原生参数化，比 ddt 简洁
+
+fixture 作用域管理（session/function）比 setUp 灵活
+
+插件生态好（allure-pytest、xdist、rerunfailures）
+
+断言直接 assert，失败信息自动增强
+
+三、数据驱动与参数化（高频深挖）
+Q4：参数化怎么做的？
+答题骨架：
+
+python
+login_cases = load_yaml("login.yaml")
+case_ids = [c["name"] for c in login_cases]
+
+@pytest.mark.parametrize("case", login_cases, ids=case_ids)
+def test_login(case, api):
+    allure.dynamic.title(case["name"])
+    run_case(case, api)
+YAML 是 list，每个元素一条用例，parametrize 自动展开
+
+ids 用中文用例名，命令行和报告都直观
+
+加分点：提"用 allure.dynamic.title 而不是 @allure.title，因为 title 要动态从 case 里取，装饰器是静态的"。
+
+Q5：用例依赖怎么处理？（必问）
+答题骨架：
+
+"我用的是全局变量池。RequestUtil 里维护一个 self.variables dict，session 级共享。用例 A 在 YAML 里配 extract: {token: $.data.token}，响应回来用 jsonpath 提取存进变量池；用例 B 在参数里写 ${token}，发请求前正则替换成真实值。"
+
+追问：这样有什么问题？
+加分点（这是拉开差距的地方）：
+
+隐式依赖：B 依赖 A 的变量，但 YAML 里看不出来，A 改了变量名 B 就炸 → 解法是变量名加模块前缀（login_token），或在 YAML 里声明 depends_on
+
+执行顺序：pytest 默认按文件/参数顺序跑，依赖 A 必须在 B 前面 → 这是反模式，更规范的做法是用 fixture 做前置，或者用 pytest-dependency 显式声明
+
+并行会崩：变量池是进程内共享的，pytest-xdist 多进程时各进程变量池独立，跨进程依赖失效 → 要么串行跑有依赖的用例，要么把 token 放外部存储
+
+Q6：变量替换怎么实现的？
+答题骨架：
+
+"正则 r'\$\{(\w+)\}' 匹配 ${xxx}，_replace 是递归函数：dict 递归 value、list 递归元素、str 用 re.sub 替换、其他类型原样返回。用 variables.get(key, m.group(0))，找不到就保留原样而不是替换成 None，方便排查。"
+
+加分点：主动说一个坑——"替换后类型会变，${user_id} 如果提取的是数字 1，嵌在字符串里会变成 '1'。如果整个字符串就是一个占位符，我会用 fullmatch 判断后返回原始类型，避免接口对 number/string 敏感时出错。"
+
+四、请求封装类
+Q7：为什么用 requests.Session 而不是直接 requests.get/post？
+答题骨架：
+
+连接复用：TCP 连接池复用，性能好
+
+Cookie 保持：session 自动管理 cookie，登录态天然保持
+
+统一配置：base_url、timeout、headers 可以集中设
+
+加分点：提一句"session 级 fixture 在整个测试会话复用，避免每条用例新建连接"。
+
+Q8：请求封装里做了哪些统一处理？
+答题骨架：
+
+自动拼 base_url（相对路径转绝对）
+
+统一 timeout 默认值
+
+请求前变量替换
+
+统一日志（请求方法、URL、参数、响应码、响应体截断）
+
+响应后按 extract 规则提取变量
+
+Q9：怎么处理登录态 / token 过期？
+答题骨架：
+
+登录用例提取 token 存变量池，后续请求 headers: {Authorization: "Bearer ${token}"}
+
+token 过期：可以在 RequestUtil 里判断响应码 401，触发重新登录再重试一次（hook 机制）
+
+加分点：说"更优雅的是封装一个 ensure_login 方法，在 fixture 里调用，而不是靠用例顺序"。
+
+五、断言设计
+Q10：断言怎么封装的？支持哪些？
+答题骨架：
+
+"断言用操作符字典驱动，YAML 里写 validate: [{eq: ['status_code', 200]}, {contains: ['$.msg', '成功']}]。assert_util 里维护 OPS 字典（eq/ne/gt/lt/ge/le/contains/in），_get_actual 负责把表达式转成真实值：status_code 特判、$ 开头的走 jsonpath、其他当字面量。"
+
+加分点：
+
+为什么用字典而不是 if-else 链 → 开闭原则，加操作符只加函数和注册，不改主逻辑
+
+断言失败信息要带实际值和期望值，否则报告里看不出哪错了
+
+Q11：只断言 HTTP 状态码够吗？
+答题骨架：不够。要三层断言：
+
+HTTP 层：status_code
+
+业务层：$.code == 0、$.msg 包含关键字
+
+数据层：关键字段值正确、列表长度、数据库校验（如果有）
+
+六、Allure 报告
+Q12：Allure 的层级怎么用的？
+答题骨架：
+
+@allure.epic / @allure.feature → 模块级/类级
+
+@allure.story → 场景级
+
+allure.step → 用例内部步骤（请求、提取、断言各一个 step）
+
+allure.attach → 附上请求/响应报文
+
+加分点：说"step 粒度要合理，请求、提取、断言各一个 step，失败时能一眼看到卡在哪一步"。
+
+Q13：报告里怎么定位失败的用例？
+答题骨架：Allure 的 Behaviors 页按 Epic→Feature→Story 看业务维度，Suites 页按文件看技术维度；失败用例里能看到 step 级堆栈 + 附带的响应报文。
+
+七、CI/CD（必问）
+Q14：怎么接入 Jenkins 的？
+答题骨架：
+
+"Jenkinsfile 里分阶段：建 venv → 装依赖 → pytest --alluredir=allure-results → post always 里调 Allure 插件发布报告。"
+
+加分点（高频追问）：
+
+为什么用 venv：Jenkins 机器多项目共存，避免依赖冲突
+
+为什么 post always：测试失败也要出报告，否则没法排查
+
+Allure 用插件还是命令行：用插件，运行时由插件管理，不用在 Agent 上配 PATH（正好呼应你本机踩过的坑）
+
+历史趋势：要让 Allure 显示趋势，需要把上次的 history 拷到本次 results 里
+
+Q15：怎么触发？多久跑一次？
+答题骨架：webhook 代码提交触发 + 定时任务（每天凌晨全量回归）+ 手动触发。
+
+八、稳定性与维护性（拉开差距）
+Q16：用例不稳定（flaky）怎么处理？
+答题骨架：
+
+定位原因：环境不稳定 / 数据污染 / 依赖顺序 / 异步接口没等
+
+对策：接口重试（pytest-rerunfailures 的 --reruns 2）、数据隔离（每条用例自造数据自清理）、显式等待
+
+不要滥用重试，重试掩盖真 bug
+
+Q17：怎么支持多环境（测试/预发/生产）？
+答题骨架：settings.py 里读环境变量 ENV，映射不同 base_url；Jenkins 参数化构建传入 ENV。
+
+Q18：用例多了怎么并行？
+答题骨架：pytest-xdist 的 -n auto。但要注意：有变量依赖的用例不能并行（变量池进程隔离），要么用 --dist loadscope 按文件分组，要么把无依赖的用例单独标 @pytest.mark.parallel。
+
+Q19：怎么保证新增用例成本低？
+答题骨架：加模块 = 加一个 YAML + 一个十几行的 test 文件，common 层不动。这是数据驱动的最大价值。
+
+九、陷阱题 / 压力追问
+Q：你这框架有什么缺点？
+答题骨架（必须诚实）：
+
+变量池是隐式依赖，用例顺序有耦合，并行受限
+
+只支持 HTTP，gRPC/WebSocket 要另做
+
+断言表达式用字符串，IDE 没有类型提示，写错要跑起来才知道
+
+改进方向：依赖显式化（fixture 或 depends 声明）、引入 Pydantic 做响应模型校验
+
+Q：如果接口返回结构变了，你的断言会怎样？
+答：jsonpath 找不到会返回 None，断言失败但报错信息可能不直观。改进：断言前先校验响应 schema。
+
+Q：为什么不用 Postman / Apifox 做自动化？
+答：工具适合调试和简单回归；代码框架能做复杂逻辑（加密签名、数据库校验、动态数据构造）、能版本化、能深度集成 CI，维护性和扩展性更好。
+
+十、反问环节可以问
+"团队的自动化是接口为主还是 UI 也有？覆盖率大概什么水平？"
+
+"CI 是每次提交都跑还是定时跑？失败了怎么通知和跟进？"
+
+"框架是自研还是用现成平台（如 MeterSphere）？后续规划是什么？"
+
+最后一句忠告：面试官深挖时，不要只答"我用了什么"，要答"为什么这么选、踩过什么坑、怎么改进"。你框架里变量池、递归替换、Allure 装饰器位置、Jenkins 的 Allure 插件这些点，都是现成的真实素材，讲细节比背概念有说服力得多。

@@ -1,0 +1,9 @@
+[32mINFO    [0m api:requests_util.py:40 → 请求 POST https://serverest.dev/login
+[32mINFO    [0m api:requests_util.py:41   参数: {'json': {'email': 'fulano@qa.com', 'password': 'teste'}, 'timeout': 10}
+[32mINFO    [0m api:requests_util.py:45 ← 响应 [200] {
+    "message": "Login realizado com sucesso",
+    "authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6ImZ1bGFub0BxYS5jb20iLCJwYXNzd29yZCI6InRlc3RlIiwiaWF0IjoxNzk2MDMzODEyLCJleHAiOjE3OTYwMzQ0MTJ9.76RTj-xVf8FHsagGdT-I2Hq6wolLSrgdBO039JUdiqo"
+}
+[32mINFO    [0m api:assert_util.py:50   断言 eq: status_code -> 实际=200, 期望=200
+[32mINFO    [0m api:assert_util.py:50   断言 contains: $.message -> 实际=Login realizado com sucesso, 期望=sucesso
+[32mINFO    [0m api:case_runner.py:41 ✅ 用例通过: 登录成功
