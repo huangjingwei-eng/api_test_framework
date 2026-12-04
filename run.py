@@ -15,5 +15,5 @@ if __name__ == "__main__":
     subprocess.run([allure_cmd, "generate", Config.ALLURE_RESULT_DIR,"-o", f"{Config.REPORT_DIR}/html", "--clean"],check=True)
 
     # subprocess.run(['allure', 'generate',  Config.ALLURE_RESULT_DIR,'-o', f'{Config.REPORT_DIR}/html', '--clean'],check=True)
-    #打开html文件1
+    #打开html文件2
     subprocess.run([allure_cmd, 'open',f' {Config.REPORT_DIR}/html'],check=True)
