@@ -3,7 +3,7 @@ from common.logger import logger
 
 
 def _get_actual(resp, expr):
-    """把断言里的表达式转成真实值"""
+    """把断言里的表达式转成真实值1"""
     if expr == "status_code":
         return resp.status_code
     if expr == "text":
