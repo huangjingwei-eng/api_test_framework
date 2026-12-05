@@ -2,8 +2,10 @@ name: Api Test & Report
 
 on:
   push:
-    branchs:[release]
-  #加了之后会增加一个手动执行这个workflow的按钮，Actions → 左侧选这个 workflow → 右侧 “Run workflow” 
+    branches: [release]
+  # 加了这个之后会增加一个手动执行 workflow 的按钮，
+  # Actions → 左侧选这个 workflow → 右侧 “Run workflow”
+  # 注意：该按钮只在 workflow 文件存在于默认分支（main）时才会显示
   workflow_dispatch:
 
 permissions:
@@ -14,15 +16,15 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: checkout code
+      - name: Checkout code
         uses: actions/checkout@v4
 
       - name: Set up Python
         uses: actions/setup-python@v5
-        with: 
-          python-version: 3.15
-      
-      - name: install dependencties
+        with:
+          python-version: "3.15"
+
+      - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
@@ -79,44 +81,38 @@ jobs:
 
       - name: Notify Feishu
         if: always()
+        continue-on-error: true
         env:
           FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK_URL }}
+          FEISHU_SECRET: ${{ secrets.FEISHU_SECRET }}
+          REPORT_URL: "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
+          JOB_STATUS: ${{ job.status }}
         run: |
-          STATUS="${{ job.status }}"
-          REPORT_URL="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
-          if [ "$STATUS" = "success" ]; then
-            TEXT="✅ 接口测试通过 | 报告：${REPORT_URL}"
-          else
-            TEXT="❌ 接口测试失败 | 报告：${REPORT_URL}"
-          fi
-          curl -fsS -X POST -H 'Content-Type: application/json' \
-            -d "{\"msg_type\":\"text\",\"content\":{\"text\":\"${TEXT}\"}}" \
-            "$FEISHU_WEBHOOK" || true
-      
-            - name: Notify Feishu (signed)
-          if: always()
-          env:
-            FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK_URL }}
-            FEISHU_SECRET: ${{ secrets.FEISHU_SECRET }}
-            REPORT_URL: "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
-          run: |
-            python - <<'PY'
-            import os, time, hmac, hashlib, base64, json, requests
+          python - <<'PY'
+          import os, time, hmac, hashlib, base64, requests
 
-            secret = os.environ["FEISHU_SECRET"]
-            timestamp = str(int(time.time()))
-            string_to_sign = f"{timestamp}\n{secret}"
-            sign = base64.b64encode(hmac.new(string_to_sign.encode("utf-8"),digestmod=hashlib.sha256).digest()).decode("utf-8")
+          webhook = os.environ["FEISHU_WEBHOOK"]
+          secret = os.environ.get("FEISHU_SECRET", "")
+          report_url = os.environ["REPORT_URL"]
+          status = os.environ["JOB_STATUS"]
 
-            status = "${{ job.status }}"
-            report_url = os.environ["REPORT_URL"]
-            if status == "success":
+          if status == "success":
               text = f"✅ 接口测试通过 | 报告：{report_url}"
-            else:
+          else:
               text = f"❌ 接口测试失败 | 报告：{report_url}"
 
-            payload = {"timestamp": timestamp,"sign": sign,"msg_type": "text","content": {"text": text}}
-            resp = requests.post(os.environ["FEISHU_WEBHOOK"],json=payload,timeout=10)
-            resp.raise_for_status()
-            print("飞书通知发送成功:", resp.json())
-            PY
+          payload = {"msg_type": "text", "content": {"text": text}}
+
+          # 如果配置了 FEISHU_SECRET，就带上飞书签名校验
+          if secret:
+              timestamp = str(int(time.time()))
+              string_to_sign = f"{timestamp}\n{secret}"
+              sign = base64.b64encode(
+                  hmac.new(string_to_sign.encode("utf-8"), digestmod=hashlib.sha256).digest()
+              ).decode("utf-8")
+              payload.update({"timestamp": timestamp, "sign": sign})
+
+          resp = requests.post(webhook, json=payload, timeout=10)
+          resp.raise_for_status()
+          print("飞书通知发送成功:", resp.json())
+          PY
