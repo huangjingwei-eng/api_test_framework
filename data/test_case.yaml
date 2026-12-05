@@ -7,5 +7,5 @@
       email: fulano@qa.com
       password: "teste"
   validate:
-    - eq: ["status_code", 200]
+    - eq: ["status_code", 300]
     - contains: ["$.message", "sucesso"]
