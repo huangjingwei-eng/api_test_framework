@@ -1,1 +1,1 @@
-[{"uid":"6bd1131f3f7dc57d","name":"登录成功","time":{"start":1796461727132,"stop":1796461727305,"duration":173},"status":"failed","severity":"normal"}]
+[{"uid":"d8c74ee48159244b","name":"登录成功","time":{"start":1796461991464,"stop":1796461991542,"duration":78},"status":"passed","severity":"normal"},{"uid":"a8bda263f06c1110","name":"登录失败","time":{"start":1796461991264,"stop":1796461991437,"duration":173},"status":"failed","severity":"normal"}]
