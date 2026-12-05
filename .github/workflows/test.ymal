@@ -1,0 +1,122 @@
+name: Api Test & Report
+
+on:
+  push:
+    branchs:[release]
+  #加了之后会增加一个手动执行这个workflow的按钮，Actions → 左侧选这个 workflow → 右侧 “Run workflow” 
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test-and-report:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with: 
+          python-version: 3.15
+      
+      - name: install dependencties
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # 关键：拉取上一轮的 history，否则 Allure 趋势图永远是空的
+      - name: Load Allure history from gh-pages
+        if: always()
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: gh-pages
+
+      - name: Copy previous history into results
+        if: always()
+        run: |
+          mkdir -p allure-results
+          if [ -d gh-pages/history ]; then
+            cp -r gh-pages/history allure-results/ || true
+          fi
+
+      - name: Run pytest with Allure
+        id: pytest
+        run: |
+          pytest --alluredir=allure-results -q
+
+      # 质量门禁：通过率低于阈值，显式 exit 1
+      - name: Quality Gate
+        if: always()
+        run: |
+          python .github/scripts/quality_gate.py --threshold 0.90 --results allure-results
+
+      - name: Install Allure CLI
+        if: always()
+        run: |
+          curl -sL https://github.com/allure-framework/allure2/releases/download/2.27.0/allure-2.27.0.tgz -o /tmp/allure.tgz
+          tar -xzf /tmp/allure.tgz -C /tmp
+          sudo mv /tmp/allure-2.27.0 /opt/allure
+          sudo ln -sf /opt/allure/bin/allure /usr/local/bin/allure
+
+      - name: Generate Allure report
+        if: always()
+        run: |
+          allure generate allure-results -o allure-report --clean
+
+      - name: Deploy to GitHub Pages
+        if: always()
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: gh-pages
+          publish_dir: ./allure-report
+          keep_files: true
+
+      - name: Notify Feishu
+        if: always()
+        env:
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK_URL }}
+        run: |
+          STATUS="${{ job.status }}"
+          REPORT_URL="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
+          if [ "$STATUS" = "success" ]; then
+            TEXT="✅ 接口测试通过 | 报告：${REPORT_URL}"
+          else
+            TEXT="❌ 接口测试失败 | 报告：${REPORT_URL}"
+          fi
+          curl -fsS -X POST -H 'Content-Type: application/json' \
+            -d "{\"msg_type\":\"text\",\"content\":{\"text\":\"${TEXT}\"}}" \
+            "$FEISHU_WEBHOOK" || true
+      
+            - name: Notify Feishu (signed)
+          if: always()
+          env:
+            FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK_URL }}
+            FEISHU_SECRET: ${{ secrets.FEISHU_SECRET }}
+            REPORT_URL: "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
+          run: |
+            python - <<'PY'
+            import os, time, hmac, hashlib, base64, json, requests
+
+            secret = os.environ["FEISHU_SECRET"]
+            timestamp = str(int(time.time()))
+            string_to_sign = f"{timestamp}\n{secret}"
+            sign = base64.b64encode(hmac.new(string_to_sign.encode("utf-8"),digestmod=hashlib.sha256).digest()).decode("utf-8")
+
+            status = "${{ job.status }}"
+            report_url = os.environ["REPORT_URL"]
+            if status == "success":
+              text = f"✅ 接口测试通过 | 报告：{report_url}"
+            else:
+              text = f"❌ 接口测试失败 | 报告：{report_url}"
+
+            payload = {"timestamp": timestamp,"sign": sign,"msg_type": "text","content": {"text": text}}
+            resp = requests.post(os.environ["FEISHU_WEBHOOK"],json=payload,timeout=10)
+            resp.raise_for_status()
+            print("飞书通知发送成功:", resp.json())
+            PY
