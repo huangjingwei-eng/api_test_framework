@@ -1,2 +1,2 @@
 "Status","Start Time","Stop Time","Duration in ms","Parent Suite","Suite","Sub Suite","Test Class","Test Method","Name","Description"
-"passed","Sat Dec 05 09:01:15 UTC 2026","Sat Dec 05 09:01:15 UTC 2026","153","testcases","test_login","","","","登录成功",""
+"failed","Sat Dec 05 09:06:52 UTC 2026","Sat Dec 05 09:06:52 UTC 2026","208","testcases","test_login","","","","登录成功",""
