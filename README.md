@@ -114,14 +114,14 @@ https://<GitHub 用户名>.github.io/<仓库名>/
 | 3 | Install dependencies | `pip install -r requirements.txt` |
 | 4 | Load Allure history from gh-pages | 把 `gh-pages` 分支检出到 `gh-pages/`，用于 Allure 趋势图；`continue-on-error: true`（首次分支不存在时会报错但不影响流水线） |
 | 5 | Copy previous history into results | 将 `gh-pages/history` 复制到 `allure-results/`，否则趋势图永远为空 |
-| 6 | Run pytest with Allure | `pytest --alluredir=allure-results -q` |
+| 6 | Run pytest with Allure | `pytest --alluredir=allure-results -q || true`；用例失败不会直接让流水线失败，交给质量门禁判定 |
 | 7 | Quality Gate | 执行 `.github/scripts/quality_gate.py --threshold 0.90 --results allure-results` |
 | 8 | Install Allure CLI | 下载 Allure 2.27.0 并安装 |
 | 9 | Generate Allure report | `allure generate allure-results -o allure-report --clean` |
 | 10 | Deploy to GitHub Pages | 推送 `allure-report` 到 `gh-pages` 分支，`keep_files: true` 保留历史文件 |
 | 11 | Notify Feishu | 推送结果到飞书；配置了 `FEISHU_SECRET` 时自动带签名；失败不影响流水线 |
 
-第 4–5、7–11 步均设置了 `if: always()`：即使 pytest 失败，也会继续执行门禁、生成报告、部署并通知。第 6 步（pytest）本身没有 `if`，按默认规则只在前面步骤成功时运行。
+第 4–5、7–11 步均设置了 `if: always()`：即使 pytest 失败，也会继续执行门禁、生成报告、部署并通知。第 6 步（pytest）通过 `|| true` 忽略 pytest 的失败退出码，流水线最终是否失败由第 7 步质量门禁决定。
 
 ## 质量门禁
 
@@ -166,3 +166,4 @@ allure generate allure-results -o allure-report --clean
 | 飞书没收到通知 | ① 检查 `FEISHU_WEBHOOK_URL` / `FEISHU_SECRET` 名称是否一致；② 检查机器人安全设置（关键词 / IP / 签名）是否满足；③ 查看 Notify Feishu 步骤日志（该步骤失败不会让流水线失败） |
 | `setup-python` 找不到 3.15 | 将该版本改为 GitHub 托管 Runner 支持的版本（如 `"3.14"`、`"3.13"`） |
 | Quality Gate 失败 | 打开 Actions 日志和 Allure 报告定位失败用例；确认测试通过率是否低于阈值，必要时调整 `--threshold` |
+| 有用例失败但通过率高于阈值，流水线仍然失败 | pytest 步骤本身会因为用例失败返回非 0 退出码，导致整个 Job 失败，这与质量门禁无关；已在 Run pytest 步骤加 `|| true`，改由 Quality Gate 判定。若仍出现，确认 workflow 文件是最新版本 |

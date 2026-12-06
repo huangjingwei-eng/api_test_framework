@@ -49,7 +49,9 @@ jobs:
       - name: Run pytest with Allure
         id: pytest
         run: |
-          pytest --alluredir=allure-results -q
+          # pytest 在有用例失败时会返回非 0 退出码；这里用 || true 忽略它，
+          # 让 Quality Gate 按通过率阈值决定流水线是否失败
+          pytest --alluredir=allure-results -q || true
 
       # 质量门禁：通过率低于阈值，显式 exit 1
       - name: Quality Gate
