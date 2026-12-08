@@ -60,13 +60,10 @@ pipeline {
             post {
                 always {
                     // 测试失败时 allure-results 仍然有数据，照常生成报告
-                    allure includeProperties: false, jdk: '',
-                        results: [[path: 'allure-results']]
-                    // 读取宿主机的all命令行工具地址
                     allure includeProperties: false,
-                    jdk: '',
-                    results: [[path: 'allure-results']],
-                    tool: 'AllurePath'
+                        jdk: '',
+                        results: [[path: 'allure-results']]
+                        tool: 'AllurePath'
                 }
             }
         }
