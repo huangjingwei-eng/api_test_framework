@@ -24,7 +24,7 @@ pipeline {
                     if [ ! -d venv ]; then
                         python3 -m venv venv
                     fi
-                    source venv/bin/activate
+                    . venv/bin/activate
                     pip install --upgrade pip -q
                 '''
             }
@@ -34,7 +34,7 @@ pipeline {
             steps {
                 sh '''
                     cd "$WORKSPACE"
-                    source venv/bin/activate
+                    . venv/bin/activate
                     # 用 requirements.txt 的哈希做标记，依赖没变就跳过安装
                     REQ_HASH=$(md5sum requirements.txt | cut -d' ' -f1)
                     STAMP=venv/.req_hash
@@ -53,7 +53,7 @@ pipeline {
             steps {
                 sh '''
                     cd "$WORKSPACE"
-                    source venv/bin/activate
+                    . venv/bin/activate
                     pytest --alluredir=allure-results
                 '''
             }
