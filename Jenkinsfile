@@ -57,13 +57,12 @@ pipeline {
                     pytest --alluredir=allure-results
                 '''
             }
-        }
-
-        stage('Generate Allure Report') {
-            steps {
-                // 调用 Allure 插件，路径与 pytest 的 --alluredir 保持一致
-                allure includeProperties: false, jdk: '',
-                       results: [[path: 'allure-results']]
+            post {
+                always {
+                    // 测试失败时 allure-results 仍然有数据，照常生成报告
+                    allure includeProperties: false, jdk: '',
+                        results: [[path: 'allure-results']]
+                }
             }
         }
     }
