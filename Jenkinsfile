@@ -90,42 +90,54 @@ pipeline {
 def sendFeishuNotify(boolean success) {
     def jobName   = env.JOB_NAME
     def buildNum  = env.BUILD_NUMBER
-    def buildUrl  = env.BUILD_URL
-    // Allure 报告的标准外网访问路径
     def reportUrl = "${BUILD_URL}allure/"
     def status    = success ? '成功' : '失败'
     def color     = success ? 'green' : 'red'
 
-    // 飞书富文本消息（post），比消息卡片简单可靠
-    def jsonBody = """
+    // 关键：关键词“编号”已嵌入 header.title.content 中
+    def cardJson = """
     {
-        "msg_type": "post",
-        "content": {
-            "post": {
-                "zh_CN": {
-                    "title": "Jenkins 构建${status}通知",
-                    "content": [
-                        [
-                            {"tag": "text", "text": "任务: ${jobName}\\n"},
-                            {"tag": "text", "text": "编号: #${buildNum}\\n"},
-                            {"tag": "text", "text": "状态: ${status}\\n"}
-                        ],
-                        [
-                            {"tag": "a", "text": "点击查看 Allure 报告", "href": "${reportUrl}"}
+        "msg_type": "interactive",
+        "card": {
+            "schema": "2.0",
+            "header": {
+                "title": {
+                    "tag": "plain_text",
+                    "content": "Jenkins 构建${status}通知 · 编号 #${buildNum}"
+                },
+                "template": "${color}"
+            },
+            "body": {
+                "elements": [
+                    {
+                        "tag": "markdown",
+                        "content": "**任务**: ${jobName}\\n**状态**: ${status}\\n**构建号**: #${buildNum}"
+                    },
+                    {
+                        "tag": "action",
+                        "actions": [
+                            {
+                                "tag": "button",
+                                "text": {
+                                    "tag": "plain_text",
+                                    "content": "查看 Allure 报告"
+                                },
+                                "type": "primary",
+                                "url": "${reportUrl}"
+                            }
                         ]
-                    ]
-                }
+                    }
+                ]
             }
         }
     }
     """
 
-    // 从 Jenkins 凭据中读取飞书 Webhook，凭据 ID 需与你创建的一致
     withCredentials([string(credentialsId: 'FEISHU_WEBHOOK_URL', variable: 'WEBHOOK_URL')]) {
         sh """
             curl -s -X POST \\
               -H 'Content-Type: application/json' \\
-              -d '${jsonBody}' \\
+              -d '${cardJson}' \\
               "\$WEBHOOK_URL"
         """
     }
