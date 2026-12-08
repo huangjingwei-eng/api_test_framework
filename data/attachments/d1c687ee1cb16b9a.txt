@@ -1,0 +1,7 @@
+INFO     api:requests_util.py:40 → 请求 POST https://serverest.dev/login
+INFO     api:requests_util.py:41   参数: {'json': {'email': 'fulano@qa.com', 'password': 'teste'}, 'timeout': 10}
+INFO     api:requests_util.py:45 ← 响应 [200] {
+    "message": "Login realizado com sucesso",
+    "authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6ImZ1bGFub0BxYS5jb20iLCJwYXNzd29yZCI6InRlc3RlIiwiaWF0IjoxNzk2NzIxNTUwLCJleHAiOjE3OTY3MjIxNTB9.s_wLTaXVARqBS187foa-35eBBDFB4rPnBsI2ahgZVxI"
+}
+INFO     api:assert_util.py:50   断言 eq: status_code -> 实际=200, 期望=300
