@@ -114,25 +114,19 @@ def sendFeishuNotify(boolean success) {
                         "content": "**任务**: ${jobName}\\n**状态**: ${status}\\n**构建号**: #${buildNum}"
                     },
                     {
-                        "tag": "action",
-                        "actions": [
-                            {
-                                "tag": "button",
-                                "text": {
-                                    "tag": "plain_text",
-                                    "content": "查看 Allure 报告"
-                                },
-                                "type": "primary",
-                                "url": "${reportUrl}"
-                            }
-                        ]
+                        "tag": "button",
+                        "text": {
+                            "tag": "plain_text",
+                            "content": "查看 Allure 报告"
+                        },
+                        "type": "primary",
+                        "url": "${reportUrl}"
                     }
                 ]
             }
         }
     }
     """
-
     withCredentials([string(credentialsId: 'FEISHU_WEBHOOK_URL', variable: 'WEBHOOK_URL')]) {
         sh """
             curl -s -X POST \\
