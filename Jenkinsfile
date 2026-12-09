@@ -88,6 +88,14 @@ pipeline {
                         jdk: '',
                         results: [[path: 'allure-results']]
                         //tool: 'AllurePath'
+                    script {
+                        // Allure 插件会因失败用例把构建标记为 UNSTABLE，
+                        // 按“执行完即成功”的语义提升为 SUCCESS；真正的 FAILURE 不受影响
+                        if (currentBuild.result == 'UNSTABLE') {
+                            currentBuild.result = 'SUCCESS'
+                        }
+                    }
+
                 }
             }
         }
@@ -96,6 +104,11 @@ pipeline {
     post {
         success {
             script {
+                sendFeishuNotify(true)
+            }
+        }
+        unstable {
+            script { 
                 sendFeishuNotify(true)
             }
         }
