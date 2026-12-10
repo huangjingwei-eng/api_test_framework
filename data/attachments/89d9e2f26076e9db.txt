@@ -1,0 +1,7 @@
+api | 2026-12-10 10:09:25,837 | INFO | requests_util.py:51 | → 请求 POST https://serverest.dev/login
+api | 2026-12-10 10:09:25,837 | INFO | requests_util.py:52 |   参数: {'json': {'email': 'fulano@qa.com', 'password': 'teste'}, 'timeout': 10}
+api | 2026-12-10 10:09:26,064 | INFO | requests_util.py:66 | ← 响应 [200] {
+    "message": "Login realizado com sucesso",
+    "authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6ImZ1bGFub0BxYS5jb20iLCJwYXNzd29yZCI6InRlc3RlIiwiaWF0IjoxNzk2ODk3MzY2LCJleHAiOjE3OTY4OTc5NjZ9.TWTerlncFXkKv-Rjl3FeNtssKkAWEd0ViquUeXnXXwY"
+}
+api | 2026-12-10 10:09:26,064 | INFO | assert_util.py:50 |   断言 eq: status_code -> 实际=200, 期望=300
