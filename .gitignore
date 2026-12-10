@@ -10,3 +10,6 @@ logs/
 
 # 测试报告运行产物
 reports/
+
+# setup 步骤缓存运行时产物
+.cache/
