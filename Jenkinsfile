@@ -56,7 +56,7 @@ pipeline {
                     . venv/bin/activate
 
                     set +e
-                    pytest --alluredir=allure-results --junitxml=test-results.xml
+                    pytest -n auto --dist=loadfile --alluredir=allure-results --junitxml=test-results.xml
                     PYTEST_EXIT=$?
                     set -e
 

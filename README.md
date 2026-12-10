@@ -35,6 +35,241 @@ pytest --alluredir=allure-results -q
 - 用例写在 `data/test_case.yaml`，通过 `testcases/test_login.py` 参数化执行。
 - 本地一键运行的结果输出到 `reports/allure-results` 与 `reports/html`；CI 中使用根目录的 `allure-results`。
 
+## 用例编写规范
+
+框架已支持并行执行（pytest-xdist）：**每条用例运行时持有独立的 HTTP 会话和变量池**，用例之间互不影响。因此依赖接口必须声明在用例的 `setup` 中，**禁止**在用例之间通过变量传递数据。
+
+```yaml
+- name: 查询用户列表
+  setup:                          # 前置依赖：在用例自己的上下文里执行
+    - name: 登录获取token
+      request:
+        method: post
+        url: /login
+        json:
+          email: fulano@qa.com
+          password: "teste"
+      extract:
+        token: $.authorization
+      validate:
+        - eq: ["status_code", 200]   # 依赖失败则本用例直接失败
+  request:
+    method: get
+    url: /usuarios
+    headers:
+      Authorization: "${token}"      # 只引用本用例 setup 提取的变量
+  validate:
+    - eq: ["status_code", 200]
+```
+
+- `extract` 提取的变量通过 `${变量名}` 在本用例内引用（setup 提取 → 主请求消费），变量用例内封闭。
+- 内置变量 `${timestamp}`、`${random_str}` 可用于生成唯一测试数据，避免并行执行时造数冲突。
+- 并行执行：`pytest -n auto`；本地一键 `python run.py` 已默认并行。
+- 详细改造方案见 [并行执行改造方案.md](并行执行改造方案.md)。
+
+### 用 YAML 锚点复用公共 setup 步骤
+
+同一文件内多条用例的 setup 步骤相同（如都要先登录）时，可用 YAML 锚点定义一次、多处引用，避免复制粘贴。锚点用 `&名称` 定义、`*名称` 引用：
+
+```yaml
+# data/test_case.yaml
+# 注意：YAML 顶层每条都会被收集为用例，因此锚点定义在第一条使用它的用例内，
+# 不要把模板作为顶层独立条目（否则它会被当成一条用例执行）
+- name: 查询用户列表
+  setup:
+    - &login                    # 首次使用时定义锚点
+      name: 登录获取token
+      request:
+        method: post
+        url: /login
+        json:
+          email: fulano@qa.com
+          password: "teste"
+      extract:
+        token: $.authorization
+      validate:
+        - eq: ["status_code", 200]
+  request:
+    method: get
+    url: /usuarios
+    headers:
+      Authorization: "${token}"
+  validate:
+    - eq: ["status_code", 200]
+
+- name: 查询商品列表
+  setup:
+    - *login                    # 后续用例引用，等价于展开同一段步骤
+  request:
+    method: get
+    url: /produtos
+    headers:
+      Authorization: "${token}"
+  validate:
+    - eq: ["status_code", 200]
+```
+
+注意事项：
+
+- 锚点是**引用而非复制**（所有引用共享同一个字典对象），不要修改步骤内容；框架内部已做拷贝保护（`case_runner._run_step` 先拷贝 `request` 再处理），引用是安全的。
+- 锚点只在**同一个 YAML 文件内**有效，不能跨文件引用。
+- 锚点定义在第一条用例内，若删除/重排该用例会导致后续引用报"未定义锚点"错误，调整时一并检查。
+- 依赖链多长都可以拉平成扁平步骤列表表达，因此不提供嵌套 setup。
+
+### 登录等受限接口：setup 步骤缓存
+
+如果登录接口有频率/并发限制，或"单账号单会话"限制（新登录会使旧 token 失效、并行 worker 互相踢下线），给 setup 步骤加 `cache` 键即可：
+
+```yaml
+setup:
+  - name: 登录获取token
+    cache: login          # 缓存键：整个测试运行期间只真正执行一次
+    # cache_ttl: 600      # 可选：缓存秒数；默认按 token 的 JWT exp 推算（提前 60 秒），否则 600 秒
+    request:
+      method: post
+      url: /login
+      json:
+        email: fulano@qa.com
+        password: "teste"
+    extract:
+      token: $.authorization
+    validate:
+      - eq: ["status_code", 200]
+```
+
+**完整示例（可直接放到 `data/test_case.yaml` 运行）：前两条用例共用一次登录，第三条演示"缓存登录 + 实时造数"**
+
+```yaml
+# 第一条用例：定义带缓存的登录步骤（&login），并真正执行一次
+- name: 查询用户列表
+  setup:
+    - &login
+      name: 登录获取token
+      cache: login                 # 缓存键：整个运行期间所有 worker 只真正执行一次
+      request:
+        method: post
+        url: /login
+        json:
+          email: fulano@qa.com
+          password: "teste"
+      extract:
+        token: $.authorization
+      validate:
+        - eq: ["status_code", 200]
+  request:
+    method: get
+    url: /usuarios
+    headers:
+      Authorization: "${token}"
+  validate:
+    - eq: ["status_code", 200]
+
+# 第二条用例：直接引用登录步骤（*login），运行时不发登录请求，直接用缓存 token
+- name: 查询商品列表
+  setup:
+    - *login
+  request:
+    method: get
+    url: /produtos
+    headers:
+      Authorization: "${token}"
+  validate:
+    - eq: ["status_code", 200]
+
+# 第三条用例：缓存登录 + 实时造数的组合
+- name: 创建并查询商品
+  setup:
+    - *login                      # 登录：命中缓存，不发请求
+    - name: 创建商品              # 造数：不加 cache，数据每次新建
+      request:
+        method: post
+        url: /produtos
+        headers:
+          Authorization: "${token}"
+        json:
+          nome: "手机-${random_str}"   # 唯一名称：并行执行时避免数据冲突
+          preco: 100
+          descricao: "测试商品"
+          quantidade: 10
+      extract:
+        produto_id: $._id
+      validate:
+        - eq: ["status_code", 201]
+  request:
+    method: get
+    url: "/produtos/${produto_id}"   # url 中的变量同样会被替换
+    headers:
+      Authorization: "${token}"
+  validate:
+    - eq: ["status_code", 200]
+```
+
+运行 `pytest -n 2` 后的日志效果（无论用例分到哪个 worker、谁先执行，登录都只发生一次）：
+
+```text
+# 第一个执行到登录步骤的用例：真正发请求，并写入缓存
+→ 请求 POST https://serverest.dev/login
+← 响应 [200] {...}
+  步骤缓存 [login] 有效期 539s
+
+# 其他用例：命中缓存，没有发出登录请求
+  命中步骤缓存 [login]，注入变量: {'token': 'Bearer eyJhbGciOiJIUzI1NiIs...'}
+→ 请求 GET https://serverest.dev/usuarios
+```
+
+Allure 报告里也能直观看到：缓存命中的用例，登录步骤显示为「[setup] 登录获取token（命中步骤缓存 login）」，且没有响应内容附件。
+
+想强制重新登录（如换了测试账号或环境），删掉缓存目录再跑即可：
+
+```bash
+rm -rf .cache
+```
+
+行为说明：
+
+- 缓存**跨 pytest-xdist worker 进程共享**（文件锁 + 加锁后二次检查，存放于 `.cache/<键>.json`）：无论用例数和并行度多少，同一次运行只登录一次，全部用例复用同一个 token——同时解决限流和单会话互踢两个问题。
+- 缓存过期后自动重新登录：优先使用显式 `cache_ttl`，否则从 JWT `exp` 推算（提前 60 秒），都没有则默认 600 秒。
+- 不同账号请使用不同缓存键（如 `login-admin`）。
+- 只对"依赖"接口使用：造数类步骤不要加 `cache`（数据需每次新建），负向登录用例（测试登录本身）也不要加。
+- `.cache/` 已在 `.gitignore` 中忽略。
+
+**实现原理（简要）**
+
+缓存的核心问题：多个并行 worker 同时跑到登录步骤时，怎么保证只有一个人真正登录？答案是把"检查 + 执行 + 写入"三步放进同一把跨进程锁里。
+
+以 worker A、B 同时执行到登录步骤为例（详见 [common/step_cache.py](common/step_cache.py) 顶部注释）：
+
+```text
+worker A                              worker B
+────────                              ────────
+① 读缓存 → 没有
+② 抢文件锁（独占）
+③ 再读缓存 → 仍然没有（锁内二次检查）
+④ 发登录请求 → 拿到 token
+⑤ 写入缓存 → 释放锁
+                                      ⑥ 抢到锁
+                                      ⑦ 再读缓存 → 命中！
+                                      ⑧ 注入 token，跳过请求
+继续执行用例                          继续执行用例
+```
+
+- **缓存文件**：`.cache/<键>.json`，内容为 `{"variables": {"token": "..."}, "expires_at": 时间戳}`；
+- **跨进程锁**：`fcntl.flock` 文件锁，同一缓存键全局唯一；持锁进程异常退出时操作系统自动释放，不会死锁；
+- **锁内二次检查**：第 ③/⑦ 步——后拿到锁的 worker 发现缓存已被写好，直接复用，不再登录。这是"只登录一次"的真正保证；
+- **过期时间**：写入时从 JWT payload 的 `exp` 字段解码推算（提前 60 秒过期），token 有效多久缓存就有效多久，过期后下一个用例自动重新登录；
+- **原子写入**：先写 `.tmp` 临时文件再 `os.replace` 原子替换，并发读取永远不会读到写了一半的 JSON；
+- **只缓存 extract 变量**：写入发生在断言通过之后，且只存步骤 `extract` 声明的变量，不会把用例私有变量扩散出去。
+
+请求层自带 429 限流自动重试，参数在 [config/settings.py](config/settings.py) 中调整：
+
+```python
+RETRY_STATUS_CODES = {429}   # 命中该状态码时自动重试
+RETRY_TIMES = 3              # 最大重试次数
+RETRY_BACKOFF_BASE = 1.0     # 指数退避基数（秒），带随机抖动避免多 worker 同时重试
+```
+
+> 重试优先使用 `Retry-After` 响应头；只对 429 重试是因为请求被限流拒绝时尚未被服务端处理，重试是安全的（POST 也不会重复造数）。
+
 ---
 
 # GitHub Actions 配置说明
