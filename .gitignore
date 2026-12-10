@@ -1,0 +1,12 @@
+# Python 编译缓存
+__pycache__/
+*.py[cod]
+
+# 日志
+logs/
+
+# pytest 缓存
+.pytest_cache/
+
+# 测试报告运行产物
+reports/
